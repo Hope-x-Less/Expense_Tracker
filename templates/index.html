@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expense Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="app-layout">
+        <header class="app-header card">
+            <div>
+                <p class="eyebrow">Personal Finance Dashboard</p>
+                <h1>Expense Tracker</h1>
+                <p class="subtitle">Track every transaction with a clean, reliable workflow.</p>
+            </div>
+            <div class="date-chip">
+                <span>Today</span>
+                <strong>{{ today_display }}</strong>
+            </div>
+        </header>
+
+        {% with flashed_messages = get_flashed_messages(with_categories=true) %}
+            {% if flashed_messages %}
+                <section class="flash-stack" aria-live="polite">
+                    {% for message_type, message_text in flashed_messages %}
+                        <p class="flash-message {{ message_type }}">{{ message_text }}</p>
+                    {% endfor %}
+                </section>
+            {% endif %}
+        {% endwith %}
+
+        <section class="summary-grid">
+            <article class="card summary-card income-card">
+                <p class="summary-label">Total Income</p>
+                <p class="summary-value">${{ "%.2f" | format(total_income) }}</p>
+                <p class="summary-note">Money added to your account</p>
+            </article>
+            <article class="card summary-card expense-card">
+                <p class="summary-label">Total Expenses</p>
+                <p class="summary-value">${{ "%.2f" | format(total_expense) }}</p>
+                <p class="summary-note">Outgoing payments and bills</p>
+            </article>
+            <article class="card summary-card balance-card">
+                <p class="summary-label">Current Balance</p>
+                <p class="summary-value">${{ "%.2f" | format(balance) }}</p>
+                <p class="summary-note">Income minus expenses</p>
+            </article>
+        </section>
+
+        <section class="chart-grid">
+            <article class="card chart-card">
+                <div class="panel-heading">
+                    <h2>Expenses by Category</h2>
+                    <p>Pie chart of your expense distribution.</p>
+                </div>
+                <div class="chart-area">
+                    <canvas id="expenseCategoryChart" aria-label="Expenses by category chart"></canvas>
+                    <p id="expenseCategoryEmptyState" class="chart-empty" hidden>No expense categories yet.</p>
+                </div>
+            </article>
+
+            <article class="card chart-card">
+                <div class="panel-heading">
+                    <h2>Income vs Expenses</h2>
+                    <p>Bar chart comparison of your total cash flow.</p>
+                </div>
+                <div class="chart-area">
+                    <canvas id="incomeExpenseChart" aria-label="Income versus expenses chart"></canvas>
+                </div>
+            </article>
+        </section>
+
+        <section class="workspace-grid">
+            <section class="card form-panel">
+                <div class="panel-heading">
+                    <h2>Add Transaction</h2>
+                    <p>Record a new income or expense entry.</p>
+                </div>
+                <form class="transaction-form" action="{{ url_for('add_transaction') }}" method="post">
+                    <label for="title">Title</label>
+                    <input id="title" type="text" name="title" placeholder="Salary, Rent, Groceries" required>
+
+                    <label for="amount">Amount</label>
+                    <input id="amount" type="number" name="amount" min="0.01" step="0.01" placeholder="0.00" required>
+
+                    <label for="category">Category</label>
+                    <input id="category" type="text" name="category" placeholder="Work, Home, Food" required>
+
+                    <label for="type">Type</label>
+                    <select id="type" name="type" required>
+                        <option value="income">Income</option>
+                        <option value="expense">Expense</option>
+                    </select>
+
+                    <label for="date">Date</label>
+                    <input id="date" type="date" name="date" value="{{ today_iso }}" required>
+
+                    <input type="hidden" name="return_category" value="{{ selected_category }}">
+                    <input type="hidden" name="return_sort" value="{{ selected_sort }}">
+
+                    <button type="submit" class="primary-btn">Save Transaction</button>
+                </form>
+            </section>
+
+            <section class="card list-panel">
+                <div class="panel-heading">
+                    <h2>Transaction List</h2>
+                    <p>All recorded entries, newest first.</p>
+                </div>
+
+                <form class="list-controls" action="{{ url_for('index') }}" method="get">
+                    <div class="control-group">
+                        <label for="categoryFilter">Filter by category</label>
+                        <select id="categoryFilter" name="category">
+                            <option value="all" {% if selected_category == 'all' %}selected{% endif %}>All categories</option>
+                            {% for category_name in categories %}
+                                <option value="{{ category_name }}" {% if selected_category == category_name %}selected{% endif %}>
+                                    {{ category_name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="control-group">
+                        <label for="sortOrder">Sort by date</label>
+                        <select id="sortOrder" name="sort">
+                            <option value="newest" {% if selected_sort == 'newest' %}selected{% endif %}>Newest first</option>
+                            <option value="oldest" {% if selected_sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="secondary-btn">Apply</button>
+                </form>
+
+                {% if transactions %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Title</th>
+                                    <th>Amount</th>
+                                    <th>Category</th>
+                                    <th>Type</th>
+                                    <th>Date</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for transaction in transactions %}
+                                    <tr>
+                                        <td data-label="ID">{{ transaction['id'] }}</td>
+                                        <td data-label="Title" class="title-cell">{{ transaction['title'] }}</td>
+                                        <td data-label="Amount" class="amount-cell {{ transaction['type'] }}">
+                                            {% if transaction['type'] == 'income' %}
+                                                +${{ "%.2f" | format(transaction['amount']) }}
+                                            {% else %}
+                                                -${{ "%.2f" | format(transaction['amount']) }}
+                                            {% endif %}
+                                        </td>
+                                        <td data-label="Category">
+                                            <span class="category-tag">
+                                                <i class="bi {{ transaction['category_icon'] }}" aria-hidden="true"></i>
+                                                {{ transaction['category'] }}
+                                            </span>
+                                        </td>
+                                        <td data-label="Type">
+                                            <span class="badge {{ transaction['type'] }}">
+                                                {{ transaction['type'].title() }}
+                                            </span>
+                                        </td>
+                                        <td data-label="Date">{{ transaction['display_date'] }}</td>
+                                        <td data-label="Action">
+                                            <form action="{{ url_for('delete_transaction', transaction_id=transaction['id']) }}" method="post" onsubmit="return confirm('Delete this transaction?');">
+                                                <input type="hidden" name="return_category" value="{{ selected_category }}">
+                                                <input type="hidden" name="return_sort" value="{{ selected_sort }}">
+                                                <button type="submit" class="danger-btn">Delete</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="empty-state">No transactions yet. Add your first one from the form.</p>
+                {% endif %}
+            </section>
+        </section>
+    </main>
+
+    <script id="expenseCategoryDataPayload" type="application/json">{{ expense_category_chart | tojson }}</script>
+    <script id="incomeExpenseDataPayload" type="application/json">{{ income_expense_chart | tojson }}</script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const expenseCategoryChartData = JSON.parse(
+            document.getElementById("expenseCategoryDataPayload").textContent
+        );
+        const incomeExpenseChartData = JSON.parse(
+            document.getElementById("incomeExpenseDataPayload").textContent
+        );
+
+        const expenseCategoryCanvas = document.getElementById("expenseCategoryChart");
+        const incomeExpenseCanvas = document.getElementById("incomeExpenseChart");
+        const expenseCategoryEmptyState = document.getElementById("expenseCategoryEmptyState");
+
+        if (expenseCategoryChartData.values.length > 0) {
+            new Chart(expenseCategoryCanvas, {
+                type: "pie",
+                data: {
+                    labels: expenseCategoryChartData.labels,
+                    datasets: [
+                        {
+                            data: expenseCategoryChartData.values,
+                            backgroundColor: [
+                                "#cb4a4a",
+                                "#f08b4f",
+                                "#d8b443",
+                                "#4aa377",
+                                "#4e89c7",
+                                "#8a6ccf"
+                            ],
+                            borderColor: "#ffffff",
+                            borderWidth: 2
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: "bottom"
+                        }
+                    }
+                }
+            });
+        } else {
+            expenseCategoryCanvas.hidden = true;
+            expenseCategoryEmptyState.hidden = false;
+        }
+
+        new Chart(incomeExpenseCanvas, {
+            type: "bar",
+            data: {
+                labels: incomeExpenseChartData.labels,
+                datasets: [
+                    {
+                        label: "Amount",
+                        data: incomeExpenseChartData.values,
+                        backgroundColor: ["#2d9f67", "#cb4a4a"],
+                        borderRadius: 8,
+                        borderSkipped: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
